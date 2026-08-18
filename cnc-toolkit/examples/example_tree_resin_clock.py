@@ -1,7 +1,14 @@
-"""Настенные часы Ø300мм из фанеры 18мм: узор "берёзки/ветки" под заливку
+"""Настенные часы Ø300мм из фанеры 18мм: силуэты деревьев под заливку
 эпоксидной смолой на лицевой стороне, центральное отверстие Ø8мм под вал
 механизма, и выемка на обратной стороне под стандартный кварцевый часовой
 механизм с ушком (антиповоротным выступом).
+
+Узор — как на референсе: сплошные СИЛУЭТЫ стволов и веток переменной
+ширины (широкие у основания, сужаются к вершине), растущие из нижне-левой
+кромки диска и расходящиеся веером вверх, срезанные краем круга. Каждый
+силуэт выбирается карманной операцией на глубину RESIN_DEPTH и заливается
+смолой. Стволы выходят на кромку диска — при заливке торец в этих местах
+нужно закрыть скотчем/опалубкой, иначе смола вытечет.
 
 ВАЖНО про механизм: ниже заданы ТИПОВЫЕ размеры самого распространённого
 дешёвого "тихого" механизма с ушком, который обычно и берут под такие
@@ -26,7 +33,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from cam import (
     ContourOperation,
     DrillOperation,
-    EngraveOperation,
     Machine,
     PocketOperation,
     Tool,
@@ -34,7 +40,6 @@ from cam import (
     export_dxf,
     export_svg,
     polygon,
-    polyline,
 )
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "output")
@@ -104,58 +109,13 @@ if skin_min > skin_max_for_hands:
         "минимум 'кожи', и на запас под стрелки — нужен механизм с более "
         "длинным валом (или уменьшите STRUCTURAL_MIN_SKIN на свой страх и риск)."
     )
-if MVT_BODY_HEIGHT > RECESS_DEPTH:
-    print(
-        f"Корпус механизма ({MVT_BODY_HEIGHT:.0f} мм) глубже выемки "
-        f"({RECESS_DEPTH:.1f} мм) — задняя часть корпуса будет выступать "
-        f"за плоскость фанеры на {MVT_BODY_HEIGHT - RECESS_DEPTH:.1f} мм. "
-        "Для настенных часов это нормально (в стену не упирается)."
-    )
 
 # ---------------------------------------------------------------------------
-# Узор "берёзки" — центральные линии канавок под заливку смолой.
-# Стилизованная, а не фотографическая копия референса: несколько стволов
-# слева от центра, идущих от нижнего края диска вверх с лёгким изгибом,
-# у части стволов — развилка ближе к вершине.
+# Геометрия выемки под механизм (нужна раньше узора — узор проверяется на
+# пересечение с ней по остаточной толщине)
 # ---------------------------------------------------------------------------
-BASE_Y = -(R - 3.0)  # почти у нижнего края диска (запас 3мм от кромки)
-
-TRUNKS = [
-    dict(x=-95, top=70, bend=[(-4, 0.3), (3, 0.6), (-2, 0.85)]),
-    dict(x=-70, top=95, bend=[(3, 0.25), (-3, 0.5), (2, 0.75)], fork=(0.6, 18, 25)),
-    dict(x=-45, top=60, bend=[(-2, 0.4), (2, 0.7)]),
-    dict(x=-20, top=110, bend=[(4, 0.3), (-2, 0.6), (3, 0.85)], fork=(0.55, -15, 20)),
-    dict(x=5, top=85, bend=[(-3, 0.35), (3, 0.65)]),
-    dict(x=25, top=50, bend=[(2, 0.5)]),
-]
-
-
-def _make_trunk(x_base, top_y, bend, base_y=BASE_Y):
-    pts = [(x_base, base_y)]
-    for dx, frac in bend:
-        y = base_y + frac * (top_y - base_y)
-        pts.append((x_base + dx, y))
-    pts.append((x_base, top_y))
-    return pts
-
-
-def _make_fork(x_base, top_y, frac, end_dx, end_dy, base_y=BASE_Y):
-    y0 = base_y + frac * (top_y - base_y)
-    return [(x_base, y0), (x_base + end_dx, y0 + end_dy)]
-
-
-branch_paths = []
-for t in TRUNKS:
-    branch_paths.append(polyline(_make_trunk(t["x"], t["top"], t["bend"])))
-    if "fork" in t:
-        frac, edx, edy = t["fork"]
-        branch_paths.append(polyline(_make_fork(t["x"], t["top"], frac, edx, edy)))
-
-# ---------------------------------------------------------------------------
-# Геометрия
-# ---------------------------------------------------------------------------
-outline = circle(CX, CY, R)
-center_hole = circle(CX, CY, CENTER_HOLE_D / 2)
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
 
 body_r = MVT_BODY_D / 2 + MVT_BODY_CLEARANCE
 
@@ -173,15 +133,10 @@ half_w = MVT_EAR_WIDTH / 2
 ear_local = [(-half_w, ear_inner), (half_w, ear_inner), (half_w, ear_outer), (-half_w, ear_outer)]
 ear_pts = [_rotate(p, MVT_EAR_ANGLE - 90.0) for p in ear_local]
 
-# Объединяем круглую выемку под корпус и выемку под ушко в один контур,
-# чтобы выбрать их одной карманной операцией.
-from shapely.geometry import Polygon
-from shapely.ops import unary_union
-
 body_poly = Polygon(circle(CX, CY, body_r).to_polyline())
 ear_poly = Polygon(ear_pts)
-combined = unary_union([body_poly, ear_poly])
-combined_pts = list(combined.exterior.coords)[:-1]
+recess_zone = unary_union([body_poly, ear_poly])
+combined_pts = list(recess_zone.exterior.coords)[:-1]
 movement_pocket_front_view = polygon(combined_pts)
 
 # Обратная сторона фрезеруется после переворота заготовки слева направо
@@ -193,10 +148,120 @@ movement_pocket_front_view = polygon(combined_pts)
 back_pocket_shape = polygon([(-x, y) for x, y in combined_pts])
 
 # ---------------------------------------------------------------------------
+# Узор: силуэты деревьев переменной ширины (как на референсе).
+# Каждая ветка задана опорными точками осевой линии (x, y, ширина_мм):
+# широкая у основания, сужается к вершине. Из осевой линии строится
+# замкнутый сужающийся полигон, обрезается кругом диска и выбирается
+# карманом под заливку смолой.
+# ---------------------------------------------------------------------------
+RESIN_DEPTH = 4.0  # мм, глубина выборки под смолу
+
+BRANCHES = [
+    # дальний левый ствол, слегка наклонён вправо, уходит за нижнюю кромку
+    [(-124, -95, 9), (-112, -20, 8), (-104, 60, 6.5), (-95, 132, 5)],
+    # его тонкая ветка вправо-вверх (пересекает соседние — как на фото)
+    [(-107, 45, 5), (-86, 92, 4), (-68, 124, 3.5)],
+    # второй ствол
+    [(-88, -125, 10.5), (-76, -40, 9), (-68, 30, 7.5), (-58, 105, 6), (-52, 144, 5)],
+    # короткая ветка-развилка от второго ствола
+    [(-69, 15, 5), (-56, 52, 4.2), (-44, 78, 3.5)],
+    # длинная ветка от второго ствола вправо-вверх
+    [(-68, 30, 6), (-46, 95, 4.5), (-28, 140, 3.5)],
+    # главный ствол (ближайший к центру), самый толстый
+    [(-40, -150, 13), (-34, -70, 11.5), (-31, -12, 10.5)],
+    # продолжение главного ствола вверх
+    [(-34, -16, 10), (-31, 60, 7), (-25, 128, 5), (-22, 150, 4.5)],
+    # развилка главного ствола вправо-вверх (мимо зоны механизма)
+    [(-34, -16, 9), (-30, 44, 6.5), (-10, 106, 5), (14, 148, 4)],
+    # развилка главного ствола влево-вверх
+    [(-32, -12, 7), (-45, 40, 5.5), (-52, 82, 4.5)],
+]
+
+
+def tapered_polygon(nodes):
+    """Замкнутый полигон переменной ширины вокруг осевой линии.
+
+    nodes: [(x, y, width), ...] от основания к вершине. Нормаль в вершине
+    ломаной — усреднение нормалей соседних сегментов (для плавных линий
+    без самопересечений этого достаточно).
+    """
+    pts = [(n[0], n[1]) for n in nodes]
+    widths = [n[2] for n in nodes]
+    normals = []
+    seg_normals = []
+    for a, b in zip(pts, pts[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        seg_normals.append((-dy / length, dx / length))
+    for i in range(len(pts)):
+        if i == 0:
+            nx, ny = seg_normals[0]
+        elif i == len(pts) - 1:
+            nx, ny = seg_normals[-1]
+        else:
+            nx = seg_normals[i - 1][0] + seg_normals[i][0]
+            ny = seg_normals[i - 1][1] + seg_normals[i][1]
+            length = math.hypot(nx, ny)
+            nx, ny = nx / length, ny / length
+        normals.append((nx, ny))
+    left = [(p[0] + nx * w / 2, p[1] + ny * w / 2) for p, (nx, ny), w in zip(pts, normals, widths)]
+    right = [(p[0] - nx * w / 2, p[1] - ny * w / 2) for p, (nx, ny), w in zip(pts, normals, widths)]
+    return Polygon(left + right[::-1]).buffer(0)
+
+
+disc_poly = Polygon(circle(CX, CY, R).to_polyline())
+
+tree_paths = []  # cam.Path полигоны для экспорта/фрезеровки
+tree_shapely = []  # те же контуры в shapely для проверок
+for i, br in enumerate(BRANCHES):
+    poly = tapered_polygon(br).intersection(disc_poly)
+    if poly.is_empty:
+        continue
+    pieces = poly.geoms if poly.geom_type == "MultiPolygon" else [poly]
+    for piece in pieces:
+        if piece.area < 20:  # отсечь микрообрезки на кромке
+            continue
+        pts = list(piece.exterior.coords)[:-1]
+        tree_paths.append(polygon(pts))
+        tree_shapely.append(piece)
+
+# --- проверки узора --------------------------------------------------------
+# 1) Пересечение с зоной выемки механизма по остаточной толщине:
+pattern_union = unary_union(tree_shapely)
+overlap = pattern_union.intersection(recess_zone)
+remaining_over_recess = PLY_THICKNESS - RECESS_DEPTH - RESIN_DEPTH
+if not overlap.is_empty and overlap.area > 1:
+    print(
+        f"ВНИМАНИЕ: узор пересекается с зоной выемки механизма "
+        f"(площадь {overlap.area:.0f} мм²), остаточная стенка там всего "
+        f"{remaining_over_recess:.1f} мм — сдвиньте ветки или уменьшите глубины!"
+    )
+else:
+    dist = pattern_union.distance(recess_zone)
+    print(f"Узор не заходит в зону выемки механизма (зазор {dist:.1f} мм) — ок")
+
+# 2) Зазор вокруг центрального отверстия (под шайбу/гайку и ступицы стрелок):
+hub_clear = pattern_union.distance(Polygon(circle(CX, CY, CENTER_HOLE_D / 2).to_polyline()))
+print(f"Зазор от узора до центрального отверстия: {hub_clear:.1f} мм")
+
+# 3) Объём смолы на заливку (с ~10% запасом на впитывание в фанеру):
+resin_ml = pattern_union.area * RESIN_DEPTH / 1000.0
+print(f"Площадь выборки под смолу: {pattern_union.area:.0f} мм², "
+      f"смолы ~{resin_ml:.0f}-{resin_ml * 1.15:.0f} мл")
+
+# ---------------------------------------------------------------------------
+# Прочая геометрия
+# ---------------------------------------------------------------------------
+outline = circle(CX, CY, R)
+center_hole = circle(CX, CY, CENTER_HOLE_D / 2)
+
+# ---------------------------------------------------------------------------
 # Инструмент и режимы (ориентировочные — подстройте под свой станок/фрезы)
 # ---------------------------------------------------------------------------
-branch_tool = Tool(diameter=3.0, feed_rate=600, plunge_rate=150, spindle_speed=16000)
-BRANCH_DEPTH = 2.0  # мм, неглубокая канавка под заливку смолой
+# Кончики веток тоньше диаметра фрезы фреза физически не выберет — карман
+# просто закончится там, где фреза уже не влезает (кончик получится чуть
+# короче и скруглённым, на общий вид не влияет).
+pattern_tool = Tool(diameter=3.0, feed_rate=700, plunge_rate=180, spindle_speed=18000)
 
 hole_tool = Tool(diameter=8.0, feed_rate=200, plunge_rate=120, spindle_speed=14000)
 HOLE_DEPTH = PLY_THICKNESS + 0.3  # с запасом на жертвенную подложку
@@ -206,47 +271,37 @@ OUTER_CUT_DEPTH = PLY_THICKNESS + 0.3
 
 pocket_tool = Tool(diameter=6.0, feed_rate=900, plunge_rate=200, spindle_speed=18000)
 
-# Проверка на пересечение по толщине: там, где ветки проходят над зоной
-# выемки механизма, суммарная снятая толщина не должна съедать материал
-# насквозь.
-worst_case_removed = BRANCH_DEPTH + RECESS_DEPTH
-remaining_wall = PLY_THICKNESS - worst_case_removed
-print(
-    f"Мин. толщина стенки там, где ветки могут пересечься с выемкой "
-    f"механизма: {remaining_wall:.1f} мм"
-)
-if remaining_wall < 3.0:
-    print(
-        "ВНИМАНИЕ: в зоне пересечения веток и выемки механизма материала "
-        "остаётся меньше 2мм — уменьшите BRANCH_DEPTH или отодвиньте узор "
-        f"от центра (тела веток проходят в радиусе до "
-        f"{max(abs(t['x']) for t in TRUNKS) + 30}мм от центра, выемка — "
-        f"{body_r:.0f}мм)."
-    )
-
 # ---------------------------------------------------------------------------
 # Операции
 # ---------------------------------------------------------------------------
-branch_ops = [EngraveOperation(p, branch_tool, depth=BRANCH_DEPTH, safe_z=5.0) for p in branch_paths]
+pattern_ops = []
+for p in tree_paths:
+    try:
+        pattern_ops.append(
+            PocketOperation(p, pattern_tool, depth=RESIN_DEPTH, step_down=2.0, stepover=0.4)
+        )
+    except ValueError:
+        pass  # осколок уже, чем фреза — пропускаем
+
 hole_op = DrillOperation([(CX, CY)], hole_tool, depth=HOLE_DEPTH, peck_depth=4.0, retract_z=2.0)
 outer_cut_op = ContourOperation(outline, cutout_tool, depth=OUTER_CUT_DEPTH, step_down=6.0, side="outside")
-pocket_op = PocketOperation(back_pocket_shape, pocket_tool, depth=RECESS_DEPTH, step_down=4.0, stepover=0.4)
+back_pocket_op = PocketOperation(back_pocket_shape, pocket_tool, depth=RECESS_DEPTH, step_down=4.0, stepover=0.4)
 
 # ---------------------------------------------------------------------------
 # Экспорт
 # ---------------------------------------------------------------------------
-export_svg([outline, center_hole] + branch_paths, os.path.join(OUT, "clock_face_preview.svg"))
-export_dxf([outline, center_hole] + branch_paths, os.path.join(OUT, "clock_front.dxf"))
+export_svg([outline, center_hole] + tree_paths, os.path.join(OUT, "clock_face_preview.svg"))
+export_dxf([outline, center_hole] + tree_paths, os.path.join(OUT, "clock_front.dxf"))
 export_dxf([movement_pocket_front_view, center_hole], os.path.join(OUT, "clock_back_pocket_reference.dxf"))
 
-front_machine = Machine(program_name="Clock 300mm - front (branches + hole + cutout)", spindle_speed=16000)
+front_machine = Machine(program_name="Clock 300mm - front (tree pockets + hole + cutout)", spindle_speed=18000)
 front_machine.save(
-    branch_ops + [hole_op, outer_cut_op],
+    pattern_ops + [hole_op, outer_cut_op],
     os.path.join(OUT, "clock_front.nc"),
 )
 
 back_machine = Machine(program_name="Clock 300mm - back (movement recess, flip left-right)", spindle_speed=18000)
-back_machine.save([pocket_op], os.path.join(OUT, "clock_back.nc"))
+back_machine.save([back_pocket_op], os.path.join(OUT, "clock_back.nc"))
 
 print("Готово: clock_face_preview.svg, clock_front.dxf, clock_back_pocket_reference.dxf,")
 print("        clock_front.nc, clock_back.nc  ->", OUT)
