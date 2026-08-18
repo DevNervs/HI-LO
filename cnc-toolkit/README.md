@@ -43,6 +43,41 @@ cd cnc-toolkit
 pip install -r requirements.txt
 ```
 
+Полное окружение, включая бесплатный 3D CAD/CAM-стек (одной командой,
+ставит и OpenSCAD через apt):
+
+```bash
+bash cnc-toolkit/setup_env.sh
+```
+
+## 3D: бесплатный CAD/CAM-стек (аналог ArtCAM/Aspire без лицензий)
+
+Готовых MCP-серверов для ArtCAM/Vectric не существует (у этих программ
+нет публичного API), поэтому объёмная часть построена на свободных
+инструментах, работающих headless прямо в этой среде:
+
+- **CadQuery** (`pip install -r requirements-3d.txt`) — параметрический
+  CAD на ядре OpenCASCADE (том же, что во FreeCAD): твердотельное
+  моделирование скриптом, экспорт **STEP/STL/DXF**. Роль Fusion/FreeCAD.
+- **opencamlib** — 3D CAM: обработка рельефа по STL алгоритмами
+  drop-cutter/waterline (шаровая, цилиндрическая, тороидальная фреза).
+  Роль 3D-модуля ArtCAM. Обёрнут в `cam.surface.SurfaceRasterOperation`:
+  черновые слои + чистовой проход -> `Move` -> наш GRBL-постпроцессор.
+- **OpenSCAD** (apt) — параметрическое 3D-моделирование кодом, рендер в
+  STL из командной строки.
+
+Примеры:
+
+```bash
+python3 examples/example_cadquery_clock3d.py    # 3D-модель часов -> STEP + STL
+python3 examples/example_3d_relief_to_gcode.py  # рельеф -> черновая+чистовая -> G-code
+```
+
+Цепочка целиком: **CadQuery/OpenSCAD (модель) -> STL ->
+SurfaceRasterOperation (CAM) -> GRBL G-code**. STEP-файлы при этом
+открываются в любом настольном CAD (FreeCAD, Fusion, SolidWorks), если
+захочется довести модель руками.
+
 ## Быстрый старт
 
 ```python
