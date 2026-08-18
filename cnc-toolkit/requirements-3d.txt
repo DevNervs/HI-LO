@@ -1,0 +1,4 @@
+# Дополнительный 3D-стек (бесплатный): параметрический CAD и объёмный CAM.
+# Базовый 2D/2.5D-пакет (requirements.txt) работает и без этого.
+cadquery>=2.4     # параметрический CAD (ядро OpenCASCADE): STEP/STL/DXF
+opencamlib>=2023.1  # 3D CAM: обработка рельефа по STL (drop-cutter, waterline)
